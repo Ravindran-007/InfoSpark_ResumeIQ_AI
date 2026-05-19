@@ -1,4 +1,4 @@
-from flask import Flask, request, render_template
+from flask import Flask, render_template, request
 import os
 import pdfplumber
 
@@ -8,83 +8,124 @@ from resume_analyzer import analyze_resume
 
 app = Flask(__name__)
 
-UPLOAD_FOLDER = 'uploads'
-app.config['UPLOAD_FOLDER'] = UPLOAD_FOLDER
+UPLOAD_FOLDER = "uploads"
+
+if not os.path.exists(UPLOAD_FOLDER):
+    os.makedirs(UPLOAD_FOLDER)
+
+app.config["UPLOAD_FOLDER"] = UPLOAD_FOLDER
 
 
-@app.route('/')
-def home():
-    return render_template('index.html')
+# -------------------------------
+# Extract Resume Text From PDF
+# -------------------------------
 
+def extract_resume_text(pdf_path):
 
-@app.route('/upload', methods=['POST'])
-def upload_resume():
+    text = ""
 
-    if 'resume' not in request.files:
-        return "No file uploaded"
-
-    file = request.files['resume']
-
-    if file.filename == '':
-        return "No selected file"
-
-    filepath = os.path.join(app.config['UPLOAD_FOLDER'], file.filename)
-    file.save(filepath)
-
-    extracted_text = ""
-
-    with pdfplumber.open(filepath) as pdf:
+    with pdfplumber.open(pdf_path) as pdf:
 
         for page in pdf.pages:
 
-            text = page.extract_text()
+            extracted_text = page.extract_text()
 
-            if text:
-                extracted_text += text
+            if extracted_text:
+                text += extracted_text + "\n"
 
-    # Extract Skills
-    skills = extract_skills(extracted_text)
+    return text
+
+
+# -------------------------------
+# Home Route
+# -------------------------------
+
+@app.route("/")
+
+def home():
+
+    return render_template("index.html")
+
+
+# -------------------------------
+# Upload + Analyze Route
+# -------------------------------
+
+@app.route("/upload", methods=["POST"])
+
+def upload_resume():
+
+    if "resume" not in request.files:
+
+        return "No resume uploaded"
+
+    file = request.files["resume"]
+
+    if file.filename == "":
+
+        return "No selected file"
+
+    filepath = os.path.join(app.config["UPLOAD_FOLDER"], file.filename)
+
+    file.save(filepath)
+
+    # Extract text from resume
+
+    resume_text = extract_resume_text(filepath)
+
+    # Extract skills
+
+    all_skills = extract_skills(resume_text)
 
     # General Resume Analysis
+
     general_score, suggestions = analyze_resume(
-        extracted_text,
-        skills
+        resume_text,
+        all_skills
     )
 
-    # Job Description
+    # Job Description Analysis
+
     job_description = request.form.get("job_description")
 
-    # If Job Description Exists
+    ats_score = None
+    matched_skills = []
+    missing_skills = []
+
     if job_description and job_description.strip() != "":
 
         ats_score, matched_skills, missing_skills = calculate_ats_score(
-            skills,
+            all_skills,
             job_description
         )
 
-    else:
-
-        ats_score = None
-        matched_skills = []
-        missing_skills = []
-
     return render_template(
 
-        'index.html',
+        "index.html",
 
-        # General Analysis
         general_score=general_score,
+
         suggestions=suggestions,
 
-        # JD Matching
         ats_score=ats_score,
+
         matched_skills=matched_skills,
+
         missing_skills=missing_skills,
 
-        # Skills
-        all_skills=skills
+        all_skills=all_skills
     )
 
 
-if __name__ == '__main__':
-    app.run(debug=True)
+# -------------------------------
+# Run Flask App
+# -------------------------------
+
+if __name__ == "__main__":
+
+    port = int(os.environ.get("PORT", 5000))
+
+    app.run(
+        host="0.0.0.0",
+        port=port
+    )
